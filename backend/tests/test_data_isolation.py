@@ -71,79 +71,26 @@ def isolation_users():
 
 
 @pytest.mark.asyncio
-async def test_file_upload_and_isolation(isolation_users):
-    """
-    Requirements 1, 2, 3:
-    - User A uploads a file, can list it.
-    - User B uploads a different file and sees ONLY User B's file.
-    - User B CANNOT download User A's file by changing file ID in URL (IDOR prevented).
-    - User B CANNOT delete User A's file (returns 404).
-    """
+async def test_telegram_uploads_are_not_retained(isolation_users):
     app.dependency_overrides.pop(get_current_user, None)
-    headers_a = isolation_users["headers_a"]
-    headers_b = isolation_users["headers_b"]
-
-    dummy_result = TelegramScanResult(
-        phone="+1234567890",
-        account_name="Test User",
-        risk_score=15,
-        risk_level="low",
-        summary="Clean export",
-        how_it_happened="Routine analysis",
-        sessions=[],
-        findings=[],
-        alerts=[],
-        action_checklist=[],
-        timestamp="2026-10-29T12:00:00Z",
-    )
-
-    with patch("routers.telegram.parse_and_analyze_telegram_export", new_callable=AsyncMock) as mock_parser:
-        mock_parser.return_value = dummy_result
-
+    headers = isolation_users["headers_a"]
+    user_id = isolation_users["user_a_id"]
+    sample = json.dumps({"sessions": [{
+        "device_model": "Test laptop", "application_name": "Telegram Desktop",
+        "platform": "Linux", "country": "India"
+    }]}).encode()
+    with patch("modules.telegram_log_parser.settings.ALLOW_LOCAL_ENRICHMENT", False):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            # 1. User A uploads Telegram export file
-            sample_tg_a = b'{"about": "Telegram export", "sessions": {"list": []}}'
-            files_a = [("files", ("export_alpha.json", sample_tg_a, "application/json"))]
-            res_a = await ac.post("/api/telegram/logs/analyze", headers=headers_a, files=files_a)
-            assert res_a.status_code == 200
-
-            # User A lists their files
-            list_a = await ac.get("/api/files", headers=headers_a)
-            assert list_a.status_code == 200
-            items_a = list_a.json()["items"]
-            assert len(items_a) >= 1
-            user_a_file = next(f for f in items_a if f["filename"] == "export_alpha.json")
-            user_a_file_id = user_a_file["id"]
-
-            # 2. User B uploads different file
-            sample_tg_b = b'{"about": "Telegram export user B", "sessions": {"list": []}}'
-            files_b = [("files", ("export_beta.json", sample_tg_b, "application/json"))]
-            res_b = await ac.post("/api/telegram/logs/analyze", headers=headers_b, files=files_b)
-            assert res_b.status_code == 200
-
-            # User B lists their files -> must see ONLY User B's file
-            list_b = await ac.get("/api/files", headers=headers_b)
-            assert list_b.status_code == 200
-            items_b = list_b.json()["items"]
-            assert any(f["filename"] == "export_beta.json" for f in items_b)
-            assert not any(f["filename"] == "export_alpha.json" for f in items_b)
-
-            # 3. User A can download User A's file
-            dl_a = await ac.get(f"/api/files/{user_a_file_id}/download", headers=headers_a)
-            assert dl_a.status_code == 200
-            assert dl_a.content == sample_tg_a
-
-            # User B attempts to download User A's file -> MUST return 404 Not Found (Strict IDOR Protection)
-            dl_b_attack = await ac.get(f"/api/files/{user_a_file_id}/download", headers=headers_b)
-            assert dl_b_attack.status_code == 404
-
-            # User B attempts to delete User A's file -> MUST return 404 Not Found
-            del_b_attack = await ac.delete(f"/api/files/{user_a_file_id}", headers=headers_b)
-            assert del_b_attack.status_code == 404
-
-            # User A can delete their own file
-            del_a = await ac.delete(f"/api/files/{user_a_file_id}", headers=headers_a)
-            assert del_a.status_code == 200
+            response = await ac.post("/api/telegram/logs/analyze", headers=headers,
+                                     files={"files": ("example.json", sample, "application/json")})
+            assert response.status_code == 200, response.text
+            files = await ac.get("/api/files", headers=headers)
+            assert files.json()["items"] == []
+    with SessionLocal() as db:
+        assert db.query(db_models.UploadedFile).filter_by(user_id=user_id).count() == 0
+        scan = db.query(db_models.Scan).filter_by(user_id=user_id, module="telegram").first()
+        assert scan is not None
+        assert all(set(item) == {"type", "risk"} for item in json.loads(scan.findings_json))
 
 
 @pytest.mark.asyncio

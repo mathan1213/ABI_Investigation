@@ -198,24 +198,6 @@ export async function adminLogin(identifier: string, password: string): Promise<
   return data;
 }
 
-export async function forgotPassword(email: string): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
-  return await handleResponse(res, "Failed to process forgot password request.");
-}
-
-export async function resetPassword(email: string, newPassword: string): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, newPassword }),
-  });
-  return await handleResponse(res, "Failed to reset password.");
-}
-
 export async function updateUsername(username: string): Promise<User> {
   const res = await fetch(`${API_BASE}/api/auth/username`, {
     method: "PATCH",

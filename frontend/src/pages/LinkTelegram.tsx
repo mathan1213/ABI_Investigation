@@ -367,7 +367,7 @@ export const LinkTelegram: React.FC = () => {
                 className="mt-0.5 rounded bg-slate-900 border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
               />
               <span className="text-xs text-slate-300 leading-relaxed">
-                <strong className="text-white">I agree to analyze these files.</strong> I understand that my uploaded log files are processed in server memory and deleted immediately after the analysis. Only a sanitized summary of findings is recorded.
+                <strong className="text-white">I agree to analyze these files.</strong> I understand that this upload is processed for the request and is not retained. Only finding categories and risk levels are stored in scan history. If I generate a report, the report is saved to my account.
               </span>
             </label>
           </div>

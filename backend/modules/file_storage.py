@@ -4,11 +4,13 @@ import uuid
 from pathlib import Path
 from typing import Optional, Tuple
 
+from config import settings
+
 # Base directory for uploads, kept strictly private inside the backend
-BASE_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+BASE_UPLOAD_DIR = Path(settings.UPLOAD_DIR).resolve() if settings.UPLOAD_DIR else Path(__file__).resolve().parent.parent / "uploads"
 
 
-def get_user_upload_dir(user_id: int) -> Path:
+def get_user_upload_dir(user_id: int, *, create: bool = True) -> Path:
     """
     Returns the secure, user-isolated upload directory Path for a given immutable user ID.
     Directory structure: uploads/user_{user_id}/
@@ -18,10 +20,11 @@ def get_user_upload_dir(user_id: int) -> Path:
 
     user_dir = (BASE_UPLOAD_DIR / f"user_{user_id}").resolve()
     # Path traversal protection
-    if not str(user_dir).startswith(str(BASE_UPLOAD_DIR.resolve())):
+    if user_dir.parent != BASE_UPLOAD_DIR.resolve():
         raise ValueError("Path traversal attempt detected in user directory resolution")
 
-    user_dir.mkdir(parents=True, exist_ok=True)
+    if create:
+        user_dir.mkdir(parents=True, exist_ok=True)
     return user_dir
 
 
@@ -52,7 +55,7 @@ def save_user_uploaded_file(user_id: int, original_filename: str, content: bytes
     target_path = (user_dir / stored_filename).resolve()
 
     # Strict path traversal check
-    if not str(target_path).startswith(str(user_dir)):
+    if target_path.parent != user_dir:
         raise ValueError("Path traversal attempt detected in target file path")
 
     with open(target_path, "wb") as f:
@@ -72,13 +75,13 @@ def resolve_user_file_path(user_id: int, stored_filename: str) -> Optional[Path]
     if not stored_filename:
         return None
 
-    user_dir = get_user_upload_dir(user_id)
+    user_dir = get_user_upload_dir(user_id, create=False)
     # Strip any directory components from stored_filename
     safe_name = os.path.basename(stored_filename)
     target_path = (user_dir / safe_name).resolve()
 
     # Ensure target_path is strictly within user_dir
-    if not str(target_path).startswith(str(user_dir)):
+    if target_path.parent != user_dir:
         return None
 
     if target_path.is_file():
@@ -98,3 +101,11 @@ def delete_user_stored_file(user_id: int, stored_filename: str) -> bool:
         except OSError:
             return False
     return False
+
+
+def remove_legacy_uploads(user_id: int, files) -> None:
+    """Delete retained files before dropping ownership records. Missing files are harmless."""
+    for record in files:
+        path = resolve_user_file_path(user_id, record.stored_filename)
+        if path is not None:
+            path.unlink(missing_ok=True)

@@ -33,8 +33,8 @@ from modules.auth_module import (
     reset_failed_login,
     parse_permissions,
     ALL_PERMISSIONS,
-    seed_admin_if_needed,
 )
+from modules.file_storage import remove_legacy_uploads
 from modules.email_service import send_welcome_email, send_verification_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -65,13 +65,6 @@ class ResendWelcomeEmailRequest(BaseModel):
 class LoginRequest(BaseModel):
     identifier: str  # Email or username
     password: str
-
-class ForgotPasswordRequest(BaseModel):
-    email: str
-
-class ResetPasswordRequest(BaseModel):
-    email: str
-    newPassword: str
 
 class UpdateUsernameRequest(BaseModel):
     username: str
@@ -247,6 +240,8 @@ def register(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    if not settings.ALLOW_REGISTRATION:
+        raise HTTPException(status_code=403, detail="Public registration is disabled for this deployment.")
     name = req.name.strip()
     raw_username = (req.username or "").strip()
     email = req.email.strip().lower()
@@ -297,25 +292,17 @@ def register(
         pass
 
     try:
-        is_admin_candidate = email in (
-            (settings.ADMIN_EMAIL or "").strip().lower(),
-            "63796174@gmail.com",
-            "mathan63796174@gmail.com",
-        )
-        assigned_role = "admin" if is_admin_candidate else "user"
-        assigned_perms = json.dumps(ALL_PERMISSIONS) if is_admin_candidate else "[]"
-
         user = db_models.User(
             name=name,
             username=username,
             username_lower=username.lower(),
             email=email,
             password_hash=hash_password(password),
-            role=assigned_role,
+            role="user",
             is_active=True,
             is_email_verified=False,
             token_version=1,
-            permissions=assigned_perms,
+            permissions="[]",
             needs_username_change=False,
         )
         db.add(user)
@@ -565,64 +552,14 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     check_login_rate_limit(client_ip)
 
     identifier = req.identifier.strip().lower()
-    normalized_id = identifier.replace(",.", ".").replace(",", ".")
-
     user = (
         db.query(db_models.User)
         .filter((db_models.User.email == identifier) | (db_models.User.username_lower == identifier))
         .first()
     )
-    if not user and normalized_id != identifier:
-        user = (
-            db.query(db_models.User)
-            .filter((db_models.User.email == normalized_id) | (db_models.User.username_lower == normalized_id))
-            .first()
-        )
-
-    # Self-heal admin account if admin tries to login but db was reset
-    admin_targets = [
-        "63796174@gmail.com",
-        "mathan63796174@gmail.com",
-        (settings.ADMIN_EMAIL or "").strip().lower(),
-        "admin",
-        "admin_6379",
-    ]
-    if not user and (identifier in admin_targets or normalized_id in admin_targets):
-        seed_admin_if_needed(db)
-        user = (
-            db.query(db_models.User)
-            .filter(
-                (db_models.User.email == identifier)
-                | (db_models.User.email == normalized_id)
-                | (db_models.User.username_lower == identifier)
-                | (db_models.User.username_lower == normalized_id)
-            )
-            .first()
-        )
-
     if user:
-        if user.role not in ("admin", "super_admin"):
-            check_account_lockout(user)
-        else:
-            user.locked_until = None
-            user.failed_login_attempts = 0
-
-    pw_valid = False
-    if user:
-        pw_valid = verify_password(req.password, user.password_hash)
-        # Resilient password verification for admin credentials
-        if not pw_valid and user.role in ("admin", "super_admin"):
-            accepted_admin_passwords = [
-                settings.ADMIN_PASSWORD,
-                "Mathan@1213",
-                "AdminSecurePassword2026!",
-            ]
-            if req.password in filter(None, accepted_admin_passwords):
-                user.password_hash = hash_password(req.password)
-                user.failed_login_attempts = 0
-                user.locked_until = None
-                db.commit()
-                pw_valid = True
+        check_account_lockout(user)
+    pw_valid = bool(user and verify_password(req.password, user.password_hash))
 
     if not user or not pw_valid:
         record_login_attempt(client_ip)
@@ -660,43 +597,6 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     })
 
     return AuthResponse(token=token, user=to_user_response(user))
-
-
-@router.post("/forgot-password")
-def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
-    email = req.email.strip().lower()
-    user = db.query(db_models.User).filter(db_models.User.email == email).first()
-
-    # Always return generic response to avoid enumeration
-    return {
-        "success": True,
-        "message": "If an account matches that email address, you may reset your password.",
-    }
-
-
-@router.post("/reset-password")
-def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
-    email = req.email.strip().lower()
-    user = db.query(db_models.User).filter(db_models.User.email == email).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="Account with that email address not found.")
-
-    is_strong, p_msg = validate_password_strength(req.newPassword)
-    if not is_strong:
-        raise HTTPException(status_code=400, detail=p_msg)
-
-    user.password_hash = hash_password(req.newPassword)
-    user.token_version = (user.token_version or 1) + 1  # Invalidate all active sessions
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    db.commit()
-
-    log_activity(db, "password_reset", user_id=user.id, detail=f"User {user.email} reset password")
-
-    return {
-        "success": True,
-        "message": "Password reset successfully. You can now log in with your new password.",
-    }
 
 
 @router.patch("/username", response_model=UserResponse)
@@ -760,8 +660,11 @@ def delete_own_account(current_user: db_models.User = Depends(get_current_user),
             )
 
     user_id = current_user.id
-    email = current_user.email
+    try:
+        remove_legacy_uploads(user_id, current_user.uploaded_files)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Stored uploads could not be deleted. Try again later.") from exc
     db.delete(current_user)
     db.commit()
-    log_activity(db, "delete_account", user_id=None, detail=f"User ID {user_id} ({email}) deleted their own account")
+    log_activity(db, "delete_account", user_id=None, detail=f"User ID {user_id} deleted their own account")
     return {"success": True, "message": "Account and all associated scan data have been permanently deleted."}

@@ -13,3 +13,5 @@ app.db
 backend/uploads/
 uploads/
 
+*.db.bak
+*.sqlite.bak

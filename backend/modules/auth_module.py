@@ -106,6 +106,8 @@ def validate_email_format(email: str) -> bool:
 def validate_password_strength(password: str) -> tuple[bool, str]:
     if not password or len(password) < 8:
         return False, "Password must be at least 8 characters long."
+    if len(password.encode("utf-8")) > 72:
+        return False, "Password must not exceed 72 bytes."
     if password.lower() in COMMON_PASSWORDS:
         return False, "This password is too common and easily guessed. Please choose a stronger password."
     return True, ""
@@ -140,12 +142,12 @@ def create_access_token(data: dict, expires_delta: Optional[datetime.timedelta] 
     else:
         expire = now + datetime.timedelta(hours=settings.JWT_EXPIRATION_HOURS)
     to_encode.update({"exp": expire, "iat": now})
-    return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    return jwt.encode(to_encode, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict:
     try:
-        return jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+        return jwt.decode(token, settings.JWT_SECRET.get_secret_value(), algorithms=[settings.JWT_ALGORITHM])
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -380,56 +382,3 @@ def log_audit(
         db.commit()
     except Exception:
         db.rollback()
-
-
-# ---------------------------------------------------------------------------
-# Initial Admin Seeder
-# ---------------------------------------------------------------------------
-
-def seed_admin_if_needed(db: Session):
-    admin_emails: list[str] = []
-    if settings.ADMIN_EMAIL:
-        admin_emails.append(settings.ADMIN_EMAIL.strip().lower())
-    for extra_email in ["63796174@gmail.com", "mathan63796174@gmail.com"]:
-        if extra_email not in admin_emails:
-            admin_emails.append(extra_email)
-
-    for a_email in admin_emails:
-        u = db.query(db_models.User).filter(db_models.User.email == a_email).first()
-        if u:
-            u.role = "admin"
-            u.permissions = json.dumps(ALL_PERMISSIONS)
-            u.is_active = True
-            u.is_email_verified = True
-            db.commit()
-        elif a_email == settings.ADMIN_EMAIL.strip().lower() or a_email == "63796174@gmail.com":
-            prefix = a_email.split("@")[0].replace(".", "_")
-            base_u = prefix[:15] or "admin"
-            cand_u = base_u
-            idx = 1
-            while db.query(db_models.User).filter(db_models.User.username_lower == cand_u.lower()).first():
-                cand_u = f"{base_u}_{idx}"
-                idx += 1
-            admin_user = db_models.User(
-                name="System Administrator",
-                username=cand_u,
-                username_lower=cand_u.lower(),
-                email=a_email,
-                password_hash=hash_password(settings.ADMIN_PASSWORD or "Mathan@1213"),
-                role="admin",
-                is_active=True,
-                is_email_verified=True,
-                token_version=1,
-                permissions=json.dumps(ALL_PERMISSIONS),
-                needs_username_change=False,
-            )
-            db.add(admin_user)
-            db.commit()
-            log_activity(db, "register", user_id=admin_user.id, detail=f"Seeded administrator {a_email}")
-
-    # Ensure all administrators have full permissions populated
-    all_admins = db.query(db_models.User).filter(db_models.User.role.in_(["admin", "super_admin"])).all()
-    for adm in all_admins:
-        if not adm.permissions or adm.permissions == "[]":
-            adm.permissions = json.dumps(ALL_PERMISSIONS)
-    db.commit()

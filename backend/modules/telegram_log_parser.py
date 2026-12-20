@@ -18,6 +18,7 @@ from models import (
     DetectedFilesInfo,
     RiskLevel
 )
+from config import settings
 from modules.network_module import inspect_ip, inspect_link, is_safe_ip
 
 logger = logging.getLogger("telegram_log_parser")
@@ -665,7 +666,7 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
 
     try:
         for upload_file in files:
-            file_bytes = await upload_file.read()
+            file_bytes = await upload_file.read(min(MAX_FILE_BYTES, MAX_TOTAL_BYTES - total_upload_size) + 1)
             file_size = len(file_bytes)
             total_upload_size += file_size
 
@@ -909,7 +910,7 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
         if ip and ip not in unique_ips and len(unique_ips) < 20:
             unique_ips.append(ip)
 
-    for ip_str in unique_ips:
+    for ip_str in (unique_ips if settings.live_tools_enabled else []):
         if not is_safe_ip(ip_str):
             continue
         try:
@@ -995,7 +996,7 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
                 break
 
     # Rule 8: URLs in service chat run through inspect_link
-    for url in parsed_data.service_urls[:5]:
+    for url in (parsed_data.service_urls[:5] if settings.live_tools_enabled else []):
         try:
             link_check = await inspect_link(url)
             if link_check.risk_level in ("high", "critical") or link_check.verdict in ("Suspicious", "Dangerous"):
@@ -1082,6 +1083,9 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
         "alerts were parsed and correlated. Limitations: Snapshot exports cannot verify real-time Two-Step Verification status, "
         "cannot determine whether an authorized session was physically shared, and cannot reveal sessions opened after the export was generated."
     )
+
+    if not settings.live_tools_enabled:
+        data_coverage += " External IP and link lookups were disabled in this deployment."
 
     action_checklist = [
         "Terminate all unrecognized active sessions immediately in Telegram Desktop (Settings > Devices > Terminate All Other Sessions).",

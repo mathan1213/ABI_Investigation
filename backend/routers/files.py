@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 import db_models
 from modules.auth_module import get_current_user, has_permission, log_activity
-from modules.file_storage import resolve_user_file_path, delete_user_stored_file
+from modules.file_storage import resolve_user_file_path
 
 router = APIRouter(prefix="/api/files", tags=["User Files"])
 
@@ -121,7 +121,12 @@ def delete_user_file(
     if not is_owner and not is_authorized_admin:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
 
-    delete_user_stored_file(file_record.user_id, file_record.stored_filename)
+    try:
+        path = resolve_user_file_path(file_record.user_id, file_record.stored_filename)
+        if path is not None:
+            path.unlink(missing_ok=True)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Stored file could not be deleted. Try again later.") from exc
     db.delete(file_record)
     db.commit()
 

@@ -20,6 +20,16 @@ import { AdminLogin } from './pages/AdminLogin';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { NotFound } from './pages/NotFound';
 
+const liveTools = import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_TOOLS === 'true';
+const publicRegistration = import.meta.env.VITE_ALLOW_REGISTRATION !== 'false';
+
+const Unavailable: React.FC<{ text: string }> = ({text}) => (
+  <section className="max-w-lg rounded-xl border border-slate-700 p-6 text-slate-200">
+    <h1 className="mb-2 text-xl font-bold">Unavailable in this deployment</h1>
+    <p>{text}</p>
+  </section>
+);
+
 const AppContent: React.FC = () => {
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin');
@@ -63,7 +73,7 @@ const AppContent: React.FC = () => {
         <Routes>
           {/* Public Auth & Info Routes */}
           <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+          <Route path="/register" element={publicRegistration ? <Register /> : <Unavailable text="This demo uses accounts supplied by the operator." />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/privacy" element={<Privacy />} />
 
@@ -96,7 +106,7 @@ const AppContent: React.FC = () => {
             path="/repo"
             element={
               <ProtectedRoute>
-                <RepoCheck />
+                {liveTools ? <RepoCheck /> : <Unavailable text="Live repository checks are off. Use Telegram export analysis or the dashboard’s sample data." />}
               </ProtectedRoute>
             }
           />
@@ -104,7 +114,7 @@ const AppContent: React.FC = () => {
             path="/network"
             element={
               <ProtectedRoute>
-                <NetworkCheck />
+                {liveTools ? <NetworkCheck /> : <Unavailable text="Live network checks are off. Use Telegram export analysis or the dashboard’s sample data." />}
               </ProtectedRoute>
             }
           />

@@ -1,5 +1,30 @@
 import json
+import os
+from pathlib import Path
+from secrets import token_urlsafe
+from tempfile import TemporaryDirectory
 import pytest
+
+# Set isolation before the app creates its engine or loads local .env settings.
+_TEST_DATA = TemporaryDirectory(prefix="abi-tests-")
+os.environ.update(
+    DATABASE_URL=f"sqlite:///{Path(_TEST_DATA.name) / 'test.sqlite'}",
+    UPLOAD_DIR=str(Path(_TEST_DATA.name) / "uploads"),
+    JWT_SECRET=token_urlsafe(48),
+    ENVIRONMENT="development",
+    APP_BASE_URL="http://localhost:5173",
+    ALLOW_REGISTRATION="true",
+    ALLOW_LOCAL_ENRICHMENT="true",
+    SMTP_USER="",
+    SMTP_EMAIL="",
+    SMTP_PASSWORD="",
+    SMTP_APP_PASSWORD="",
+    SMTP_FROM="",
+    ABUSEIPDB_KEY="",
+    VIRUSTOTAL_KEY="",
+    GITHUB_TOKEN="",
+)
+
 from main import app
 from database import init_db, SessionLocal
 import db_models

@@ -63,8 +63,6 @@ def init_db():
                 conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (username_lower)"))
             if "is_email_verified" not in columns:
                 conn.execute(text("ALTER TABLE users ADD COLUMN is_email_verified BOOLEAN DEFAULT 0"))
-                # Mark existing users verified upon migration so nobody is locked out
-                conn.execute(text("UPDATE users SET is_email_verified = 1"))
             if "token_version" not in columns:
                 conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1"))
             if "permissions" not in columns:
@@ -82,8 +80,6 @@ def init_db():
             if "welcome_email_error" not in columns:
                 conn.execute(text("ALTER TABLE users ADD COLUMN welcome_email_error VARCHAR(255)"))
 
-            # Ensure all administrators and super administrators are always verified
-            conn.execute(text("UPDATE users SET is_email_verified = 1 WHERE role IN ('admin', 'super_admin')"))
 
     if "uploaded_files" in inspector.get_table_names():
         uf_cols = {c["name"] for c in inspector.get_columns("uploaded_files")}
@@ -129,12 +125,7 @@ def init_db():
 
             u.username = candidate
             u.username_lower = candidate.lower()
-            u.is_email_verified = True
-            u.needs_username_change = True
-            if u.role in ("admin", "super_admin") or (settings.ADMIN_EMAIL and u.email.lower() == settings.ADMIN_EMAIL.lower()):
-                u.role = "admin"
-                u.needs_username_change = False
-                u.permissions = "[]"
+            u.needs_username_change = u.role not in ("admin", "super_admin")
         db.commit()
     except Exception as e:
         db.rollback()

@@ -19,8 +19,7 @@ def clean_db():
         db.query(db_models.ActivityLog).delete()
         db.query(db_models.Report).delete()
         db.query(db_models.Scan).delete()
-        # Keep real admin accounts safe
-        db.query(db_models.User).filter(~db_models.User.email.in_(["63796174@gmail.com", "mathan63796174@gmail.com", "admin@breach-investigation.local"])).delete()
+        db.query(db_models.User).delete()
         db.commit()
     finally:
         db.close()
@@ -380,7 +379,6 @@ async def test_database_hygiene_no_raw_files_or_codes_in_db(clean_db):
 
         # Also check uploaded_files table
         uploaded = db.query(db_models.UploadedFile).filter(db_models.UploadedFile.user_id == user.id).first()
-        assert uploaded is not None
-        assert uploaded.filename == "service_chat.json"
+        assert uploaded is None
 
         db.close()
