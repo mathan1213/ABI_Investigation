@@ -2,7 +2,7 @@ import json
 import time
 from collections import defaultdict
 from typing import Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response, status
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -45,6 +45,7 @@ def enforce_report_rate_limit(request: Request):
 )
 async def generate_report_endpoint(
     request: Request,
+    response: Response,
     current_user: db_models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ) -> GenerateReportResponse:
@@ -97,6 +98,7 @@ async def generate_report_endpoint(
         detail=f"Generated report {report.id} (Score: {report.overall_score}, Risk: {report.overall_risk})"
     )
 
+    response.headers["X-ABI-Report-ID"] = str(report_record.id)
     return report
 
 

@@ -13,3 +13,12 @@ app.db
 backend/uploads/
 uploads/
 
+*.db.bak
+*.sqlite.bak
+
+# Local Python preview state
+.private/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc

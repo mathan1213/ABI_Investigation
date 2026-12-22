@@ -24,8 +24,7 @@ def clean_db():
         db.query(db_models.ActivityLog).delete()
         db.query(db_models.Report).delete()
         db.query(db_models.Scan).delete()
-        # Keep real admin accounts safe
-        db.query(db_models.User).filter(~db_models.User.email.in_(["63796174@gmail.com", "mathan63796174@gmail.com", "admin@breach-investigation.local"])).delete()
+        db.query(db_models.User).delete()
         db.commit()
     finally:
         db.close()
@@ -345,42 +344,7 @@ async def test_superadmin_management_and_audit_log(clean_db):
         assert res_demote.status_code == 400
 
 
-@pytest.mark.asyncio
-async def test_token_version_invalidation_on_password_reset(clean_db):
-    app.dependency_overrides.pop(get_current_user, None)
-    db = SessionLocal()
-    user = db_models.User(
-        name="Version User",
-        username="version_user",
-        username_lower="version_user",
-        email="version@test.com",
-        password_hash=hash_password("OldPassword123!"),
-        role="user",
-        is_active=True,
-        is_email_verified=True,
-        token_version=1
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    # Issue token with token_version 1
-    token_v1 = create_access_token({"sub": str(user.id), "email": user.email, "role": "user", "token_version": 1})
-    db.close()
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        # Token v1 works
-        res_me1 = await ac.get("/api/auth/me", headers={"Authorization": f"Bearer {token_v1}"})
-        assert res_me1.status_code == 200
-
-        # Reset password -> bumps token_version
-        res_reset = await ac.post("/api/auth/reset-password", json={
-            "email": "version@test.com",
-            "newPassword": "NewPassword123!"
-        })
-        assert res_reset.status_code == 200
-
-        # Old token v1 MUST be rejected with 401
-        res_me_old = await ac.get("/api/auth/me", headers={"Authorization": f"Bearer {token_v1}"})
-        assert res_me_old.status_code == 401
-        assert "session has been invalidated" in res_me_old.json()["detail"].lower()
+def test_public_password_reset_is_not_registered():
+    paths = app.openapi()["paths"]
+    assert "/api/auth/forgot-password" not in paths
+    assert "/api/auth/reset-password" not in paths

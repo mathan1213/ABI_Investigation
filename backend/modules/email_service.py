@@ -315,8 +315,8 @@ def send_welcome_email(to_email: str, user_name: str = "") -> Tuple[bool, Option
 def send_verification_email(to_email: str, user_name: str, verification_link: str) -> Tuple[bool, Optional[str]]:
     """
     Sends an email verification link to the user using SMTP with STARTTLS.
-    - If SMTP is not configured and APP_ENV=development, prints the verification link in the console.
-    - If SMTP is not configured outside development, returns clear 503 error message.
+    - If SMTP is not configured and ENVIRONMENT=development, prints the verification link in the console.
+    - If SMTP is not configured outside development, reports failure.
     - Strip spaces from password.
     - 10-second timeout.
     - Never log secrets.
@@ -326,7 +326,7 @@ def send_verification_email(to_email: str, user_name: str, verification_link: st
     smtp_host = settings.SMTP_HOST or "smtp.gmail.com"
     smtp_port = settings.SMTP_PORT or 587
     sender = settings.SMTP_FROM or smtp_email or "noreply@breach-investigation.local"
-    app_env = (settings.APP_ENV or settings.ENVIRONMENT or "development").strip().lower()
+    app_env = settings.ENVIRONMENT
 
     if not smtp_email or not smtp_password:
         if app_env == "development":

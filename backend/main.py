@@ -2,9 +2,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from config import settings
-from database import init_db, SessionLocal
+from database import init_db
 from models import HealthResponse
-from modules.auth_module import seed_admin_if_needed
 from routers.auth import router as auth_router
 from routers.admin import router as admin_router
 from routers.superadmin import router as superadmin_router
@@ -21,13 +20,6 @@ async def lifespan(app: FastAPI):
     # Initialize database tables and run SQLite column migrations
     init_db()
 
-    # Seed admin if needed
-    db = SessionLocal()
-    try:
-        seed_admin_if_needed(db)
-    finally:
-        db.close()
-
     yield
 
 
@@ -35,8 +27,9 @@ app = FastAPI(
     title=settings.APP_NAME,
     description="Cybersecurity inspection backend for normal people. Plain-English account and infrastructure forensics.",
     version="2.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.ENVIRONMENT == "development" else None,
+    redoc_url="/redoc" if settings.ENVIRONMENT == "development" else None,
+    openapi_url="/openapi.json" if settings.ENVIRONMENT == "development" else None,
     lifespan=lifespan,
 )
 
@@ -44,7 +37,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origin_regex=(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+                        if settings.ENVIRONMENT == "development" else None),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -63,8 +57,9 @@ async def add_security_headers(request: Request, call_next):
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(superadmin_router)
-app.include_router(network_router)
-app.include_router(repo_router)
+if settings.live_tools_enabled:
+    app.include_router(network_router)
+    app.include_router(repo_router)
 app.include_router(telegram_router)
 app.include_router(report_router)
 app.include_router(files_router)

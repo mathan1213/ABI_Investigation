@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from database import get_db
+from modules.file_storage import remove_legacy_uploads
 import db_models
 from modules.auth_module import (
     require_admin,
@@ -440,6 +441,10 @@ def delete_user(
             raise HTTPException(status_code=400, detail="Cannot delete the last active administrator.")
 
     user_email = user.email
+    try:
+        remove_legacy_uploads(user.id, user.uploaded_files)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Stored uploads could not be deleted. Try again later.") from exc
     db.delete(user)
     db.commit()
     log_activity(db, "admin_deleted_user", user_id=admin_user.id, detail=f"Admin {admin_user.email} deleted user {user_email} (ID {user_id})")
