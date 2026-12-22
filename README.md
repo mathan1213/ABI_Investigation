@@ -1,58 +1,30 @@
 # Account Breach Investigation (ABI)
 
-A React/Vite and FastAPI application for reviewing Telegram account exports and creating investigative reports. A report highlights indicators, not proof of compromise. Use export files you own or are authorized to handle.
+Private, Python-first investigation demo. FastAPI serves Jinja templates using HTML and CSS. No Node, React, or external service credentials are needed.
 
-## Private demo (Docker Compose)
+- **Telegram Forensics:** Upload session and login-alert exports. Review devices, flagged indicators, gaps in the export, and recommended actions. Saved Telegram reports can be reopened and downloaded as PDFs.
+- **Repository File Check:** Review an uploaded Python source file or a ZIP containing Python files. The checker flags selected risky patterns and explains their location, reason, and suggested fix. It never executes code or clones a repository. It is not a malware detector or dependency audit. Files with no flags are not proven safe.
+- **Administration:** Authorized admins can view read-only counts, account metadata, and activity. Report downloads are restricted to the report owner.
 
-The demo binds to `127.0.0.1`, uses a persistent SQLite volume, and does not expose the API separately. It supports sign-in, Telegram export analysis, scan history and reports. Public registration, automatic account recovery, live network/repository checks and outbound Telegram lookups are off. Use synthetic data at first.
+## Run the local demo
 
-1. Install Docker with the Compose plugin.
-2. Copy `.env.example` to `.env`. Set `JWT_SECRET` to a newly generated value:
-   ```sh
-   python -c 'import secrets; print(secrets.token_urlsafe(48))'
-   ```
-   Keep `.env` private. Do not reuse any secret or password from an earlier version.
-3. Start the application:
-   ```sh
-   docker compose up -d --build
-   docker compose ps
-   ```
-4. Create a test user. The operator CLI prompts for a password; no preset account exists.
-   ```sh
-   docker compose exec api python manage_account.py create demo@example.test demo_user
-   ```
-   Add `--admin` when creating an operator account, not for a normal demo user. If needed, the operator can reset an existing account password with `python manage_account.py reset-password EMAIL` inside the API container. It revokes prior sessions.
-5. Open `http://127.0.0.1:8080` and sign in. For a private demo on a remote server, use an SSH local port forward or another authenticated access layer; do not change the Compose binding to a public address. Do not upload real evidence to a demo.
+Use Python 3.12. From the repository root:
 
-The database persists across a restart or `docker compose down`. Do not use `docker compose down -v` unless intentionally deleting it. Back up data securely before migrating an existing install. Older versions may have retained raw files under `backend/uploads/`; these aren't automatically imported or purged. Start the demo with a fresh volume, and review any old upload folders, database backups, and legacy accounts separately.
-
-## Local development
-
-Use Python 3.12 and Node 24 (the locked Vite build doesn't support Node 18). Open two terminals.
-
-Backend:
 ```sh
-cd backend
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt -c requirements.lock.txt
-cp .env.example .env
-# Add a generated JWT_SECRET to backend/.env before starting.
-python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt -c backend/requirements.lock.txt -r requirements-preview.txt
+.venv/bin/python run_preview.py account create demo@example.test demo_user
+.venv/bin/python run_preview.py serve
 ```
 
-Frontend:
+Open http://127.0.0.1:8091/login. Create a separate administrator with `.venv/bin/python run_preview.py account create admin@example.test demo_admin --admin` if needed. Account setup requires an interactive password of at least 12 characters. No demo credentials are committed.
+
+Use synthetic files to evaluate the demo. Telegram export instructions are shown in the app. Reports and local account data live in `.private/`, which must stay out of version control. Uploaded files are processed in the request; original source and Telegram export bytes are not persisted by the app. Risk indicators are not confirmation of account compromise. A local-only demo is not a production hosting configuration.
+
+## Test with disposable data
+
 ```sh
-cd frontend
-npm ci --ignore-scripts
-npm run dev -- --host 127.0.0.1
+.venv/bin/python -m pytest -q tests/test_preview.py
 ```
 
-Vite forwards `/api` to the backend locally. If SMTP is not set, development prints the verification link in the backend terminal instead of sending a message. Do not use development mode on a shared or public host. New Telegram uploads aren't retained after processing. If you generate an incident report, it is saved under your account; only use approved test evidence.
-
-## Verification before hosting
-
-- Run `npm run build` in `frontend/`. Use Node 24 and the checked-in lock file.
-- Run `python -m pytest -q tests/test_status.py tests/test_deployment_config.py tests/test_report.py` in `backend/`. Tests create a disposable SQLite database and upload directory; don't run the old live-integration scripts against external targets.
-- Validate the deployment with `docker compose config --quiet` after configuring the secret. Then verify that sign-in, a test upload, report generation, and persisted scan history work through the same URL, including after a restart.
-- Before any shared or public rollout, configure HTTPS and a real `APP_BASE_URL`, use an explicit CORS allowlist if serving on separate origins, test SMTP delivery and the verification link if public signup is desired, and review access, backups and evidence retention. Keep outbound scan features unavailable on hosted deployments.
+The preview tests run with synthetic fixtures and a separate temporary database. Run them separately from the legacy backend test suite.

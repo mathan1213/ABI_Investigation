@@ -1,0 +1,109 @@
+{# Adapted from Claude's interface draft for the ABI Python preview. #}
+{% macro gauge(score, level) %}
+{% set s = score|int %}
+<p id="risk-label" class="big">Risk indicators in this export: {{ s }} / 100 · {{ level|default('Unknown', true) }}</p>
+<meter id="risk-meter" min="0" max="100" low="34" high="66" optimum="0" value="{{ s }}" aria-labelledby="risk-label">{{ s }} out of 100</meter>
+{% endmacro %}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account Breach Investigation · {{ page|capitalize }}</title>
+<style>
+:root{--bg:#0b1220;--panel:#111827;--line:#24324b;--text:#e5edf9;--mute:#9fb0c9;--cyan:#22d3ee;--blue:#3b82f6;--purple:#a855f7;--warn:#fbbf24;--bad:#f87171}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,sans-serif;background:radial-gradient(ellipse at top,#172744,var(--bg) 56%);color:var(--text);min-height:100vh;display:flex;flex-direction:column}
+a{color:var(--cyan)}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--purple);outline-offset:2px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--panel);padding:8px;z-index:60}
+{% include "_header.css" %}
+main{max-width:1100px;width:100%;margin:0 auto;padding:32px 20px;flex:1}
+h1{font-size:clamp(1.55rem,4vw,2.2rem);margin:.2em 0 .5em}h2{font-size:1.2rem;margin:0 0 .6em;color:var(--cyan)}h3{font-size:1rem}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px;border-top:3px solid var(--blue)}
+.card:nth-child(3n+2){border-top-color:var(--cyan)}.card:nth-child(3n){border-top-color:var(--purple)}
+.narrow{max-width:450px;margin:32px auto}.big{font-size:1.4rem;font-weight:700;margin:.2em 0}.stat{font-size:2.1rem;font-weight:700;margin:0}
+.kicker{color:var(--cyan);font-size:.8rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+.muted{color:var(--mute)}.warn,.error{border:1px solid var(--warn);color:#fde68a;border-radius:8px;padding:10px 12px;margin:12px 0}
+.error{border-color:var(--bad);color:var(--bad);background:#2a1216}
+label{display:block;margin:14px 0 6px;font-weight:600}
+input:not([type=checkbox]){width:100%;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}.check input{margin-top:5px}
+button{margin-top:16px;padding:10px 20px;border:0;border-radius:8px;font:inherit;font-weight:700;color:#fff;cursor:pointer;background:linear-gradient(90deg,#1d4ed8,#7e22ce)}
+meter{width:100%;height:22px}meter::-webkit-meter-bar{background:var(--bg);border:1px solid var(--line);border-radius:11px}
+meter::-webkit-meter-optimum-value{background:var(--cyan)}meter::-webkit-meter-suboptimum-value{background:var(--warn)}meter::-webkit-meter-even-less-good-value{background:var(--bad)}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}ol li{margin-bottom:8px}
+footer{border-top:1px solid var(--line);padding:16px 20px;text-align:center;color:var(--mute);font-size:.9rem}
+@media print{body{background:#fff;color:#000}header,footer,.noprint{display:none}.card{border:1px solid #999;background:#fff}h2,.warn,.muted{color:#000}}
+</style></head><body>
+<a class="skip" href="#main">Skip to content</a>
+{% include "_header.html" %}
+<main id="main">
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+{% if page == 'login' %}
+<section class="card narrow"><p class="kicker">Private Forensics Workspace</p><h1>Sign In</h1><p class="muted">Access your forensics dashboard and investigation records. The operator creates demo accounts.</p>
+<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="identifier">Email address or username</label><input id="identifier" name="identifier" autocomplete="username" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">Sign In</button></form></section>
+{% elif page == 'dashboard' %}
+<p class="kicker">Active Security Dashboard</p><h1>Account Breach Investigation</h1>
+<p class="muted">Review account evidence, risk indicators, and saved reports.</p>
+<div class="grid"><section class="card"><h2>Recent Scans</h2><p class="stat">{{ scans|length }}</p></section>
+<section class="card"><h2>Saved Reports</h2><p class="stat">{{ reports|length }}</p></section>
+<section class="card"><h2>Telegram Risk</h2>{% if scans %}<p class="stat">{{ scans[0].riskScore }} /100</p>{% endif %}<p><a href="/telegram">Start a Telegram investigation</a></p></section></div>
+<section class="card"><h2>Recent Security Scans</h2>
+{% if scans %}<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Source</th><th scope="col">Risk</th></tr></thead><tbody>
+{% for s in scans %}<tr><td>{{ s.createdAt|default('n/a', true) }}</td><td>{{ s.targetLabel|default('Telegram export', true) }}</td><td>{{ s.riskLevel|default('n/a', true) }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted">No scans yet.</p>{% endif %}</section>
+<section class="card"><h2>My Saved Reports</h2>
+{% if reports %}<ul>{% for r in reports %}<li><a href="/report/{{ r.id|int }}">Report #{{ r.id|int }}</a> <span class="muted">{{ r.overallRisk|default('', true) }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">No saved reports yet.</p>{% endif %}</section>
+{% elif page == 'telegram' %}
+<p class="kicker">Offline Export Analysis</p><h1>Telegram Security Forensics</h1>
+<section class="card"><h2>Step 1: How to Export Your Telegram Logs</h2>
+<ol><li>Open <strong>Telegram Desktop</strong> on a computer.</li>
+<li><strong>Starting on Android or iPhone?</strong> Open Telegram on your phone and go to <strong>Settings → Devices</strong> to review active sessions. To sign into Desktop, choose QR sign-in on your computer, then tap <strong>Link Desktop Device</strong> or <strong>Add Device</strong> on your phone and scan the code shown on your computer. The phone app cannot generate the JSON export.</li>
+<li>In Desktop, choose <strong>Settings → Advanced → Export Telegram data</strong>. Select only <strong>Active sessions</strong>, choose <strong>Machine-readable JSON</strong>, pick a folder and export. Use its <code>result.json</code>.</li>
+<li><strong>Optional login alerts:</strong> Open the verified Telegram service chat and choose <strong>⋮ → Export chat history</strong>. Turn off media and export as JSON to a separate folder. Add that folder’s <code>result.json</code> as another file.</li></ol>
+<p class="warn">Do not upload personal chats, contacts or media. Only scan a QR code shown on a computer you trust.</p></section>
+<section class="card"><h2>Step 2: Upload Export Files</h2>
+<form method="post" action="/telegram" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="files">Choose up to five export files (JSON, HTML, TXT or ZIP)</label><input id="files" name="files" type="file" accept=".json,.html,.htm,.txt,.zip" multiple required>
+<label class="check" for="consent"><input id="consent" name="consent" type="checkbox" value="yes" required> Analyze these files and save a report to my demo account.</label>
+<button type="submit">Analyze Logs</button></form></section>
+{% if result %}{% set coverage = result.get('detectedFiles') or {} %}
+<section class="card" aria-labelledby="res-h"><h2 id="res-h">Telegram Analysis Complete</h2>{{ gauge(result.riskScore, result.riskLevel) }}
+<p>{{ result.summary }}</p>
+<ul><li>Active sessions: {{ 'Detected' if coverage.get('sessions') else 'Not included' }}</li><li>Login alerts: {{ 'Detected' if coverage.get('loginAlerts') else 'Not included' }}</li></ul>
+{% if result.sessions %}
+<h3>Device sessions in this export</h3>
+<div class="table-wrap"><table><thead><tr><th scope="col">Device</th><th scope="col">App</th><th scope="col">Last active</th><th scope="col">Indicator</th></tr></thead>
+<tbody>{% for session in result.sessions[:100] %}<tr><td>{{ session.device }}</td><td>{{ session.app }}</td><td>{{ session.lastActive }}</td><td>{{ session.flagNote or ('Review' if session.isSuspicious else 'None flagged') }}</td></tr>{% endfor %}</tbody></table></div>
+{% if result.sessions|length > 100 %}<p>Showing the first 100 sessions.</p>{% endif %}
+{% endif %}
+{% if result.findings %}<h3>Why these indicators were flagged</h3><ul>{% for finding in result.findings[:50] %}
+<li><strong>{{ finding.title }}</strong> · {{ finding.risk|capitalize }}<br>{{ finding.explanation }}</li>{% endfor %}</ul>{% endif %}
+<h3>Recommended checks</h3>
+<ul><li>Review Telegram Settings → Devices and terminate any session you do not recognize.</li>
+{% for item in result.actionChecklist[:12] %}<li>{{ item }}</li>{% endfor %}</ul>
+<p class="warn">An export may be incomplete. A low score does not prove your account is safe.</p>
+{% if report_id is not none %}<p><a href="/report/{{ report_id|int }}">Open saved report #{{ report_id|int }}</a></p>{% endif %}</section>{% endif %}
+{% elif page == 'report' %}
+<p class="kicker">Investigation Report</p><h1>Account Breach Investigation Report</h1>
+{% if report %}<section class="card"><h2>Overall Assessment</h2>{{ gauge(report.get('overallScore',report.get('overall_score',0)), report.get('overallRisk',report.get('overall_risk'))) }}
+<p class="warn">A low score is not proof of safety.</p></section>
+{% include "_report_summary.html" %}
+<section class="card noprint"><h2>Export this report</h2>
+{% if can_download %}<p><a href="/report/{{ report_id|int }}/pdf">Download PDF</a></p>{% endif %}
+<p>You can also print this page from your browser.</p></section>
+{% else %}<section class="card"><p>No report selected. Open one from the <a href="/dashboard">dashboard</a>.</p></section>{% endif %}
+{% elif page == 'admin' %}
+{% include "_admin.html" %}
+{% elif page == 'repo' %}
+{% include "_repo.html" %}
+{% elif page == 'privacy' %}
+<h1>Privacy</h1><section class="card"><ul><li>This local preview is for synthetic Telegram evidence.</li>
+<li>Uploads are processed for the request; scan summaries and generated reports are saved under the signed-in account.</li>
+<li>This interface loads no scripts, trackers or outside assets.</li></ul></section>
+{% else %}
+<section class="card narrow"><h1>Not available in the private preview</h1><p><a href="{{ '/dashboard' if user else '/login' }}">Go back</a></p></section>
+{% endif %}
+</main><footer><p>ABI Platform · Private Python preview · <a href="/privacy">Privacy Policy</a></p></footer>
+</body></html>

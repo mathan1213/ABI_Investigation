@@ -54,6 +54,7 @@ OFFICIAL_APP_KEYWORDS = [
 # Set of normalized key names (lowercase, stripped of spaces, underscores, and hyphens)
 # A dict counts as a session if it has at least 2 keys from this set.
 SESSION_KEY_SET = {
+    "createdunixtime", "lastactiveunixtime",
     "device",
     "devicemodel",
     "devicename",
@@ -259,7 +260,7 @@ def normalize_session_entry(item: dict) -> Optional[dict]:
         or k_map.get("created")
         or k_map.get("createdat")
     )
-    created_dt = parse_date_robust(created_raw)
+    created_dt = parse_date_robust(k_map.get("createdunixtime")) or parse_date_robust(created_raw)
 
     # 8. lastActive
     last_active_raw = (
@@ -270,9 +271,7 @@ def normalize_session_entry(item: dict) -> Optional[dict]:
         or k_map.get("active")
         or k_map.get("date")
     )
-    last_active_dt = parse_date_robust(last_active_raw)
-    if not last_active_dt:
-        last_active_dt = datetime.datetime.now(datetime.timezone.utc)
+    last_active_dt = parse_date_robust(k_map.get("lastactiveunixtime")) or parse_date_robust(last_active_raw)
 
     is_current = bool(k_map.get("iscurrent") or k_map.get("current"))
 
@@ -347,7 +346,7 @@ def parse_service_chat_messages(messages: list, out: "ParsedRawData", filename_h
 
         # IMMEDIATE REDACTION OF ALL CODES
         redacted_text = redact_sensitive_codes(combined_text)
-        date_dt = parse_date_robust(msg.get("date") or msg.get("date_unixtime"))
+        date_dt = parse_date_robust(msg.get("date_unixtime")) or parse_date_robust(msg.get("date"))
 
         # Check for service chat URLs
         found_urls = URL_PATTERN.findall(redacted_text)
@@ -534,7 +533,7 @@ def parse_html_content(html_str: str, out: ParsedRawData, filename_hint: str) ->
                     "app": app or "Unknown App",
                     "ip": ip,
                     "country": country,
-                    "last_active": last_active_dt or datetime.datetime.now(datetime.timezone.utc),
+                    "last_active": last_active_dt,
                 })
                 if normalized:
                     out.sessions.append(normalized)
@@ -630,7 +629,7 @@ def parse_text_content(text: str, out: ParsedRawData, filename_hint: str) -> boo
                     "app": app_m.group(1).strip() if app_m else "Telegram Desktop",
                     "ip": ip_m.group(0) if ip_m else "",
                     "country": loc_m.group(1).strip() if loc_m else "Unknown",
-                    "last_active": datetime.datetime.now(datetime.timezone.utc),
+                    "last_active": None,
                 })
                 if norm:
                     out.sessions.append(norm)
@@ -1049,7 +1048,7 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
         is_susp = (not is_official_app(app)) or (len(unique_countries) > 1 and country and country != unique_countries[0])
 
         last_act = s.get("lastActive") or s.get("last_active")
-        last_act_str = last_act.isoformat() if isinstance(last_act, datetime.datetime) else str(last_act)
+        last_act_str = last_act.isoformat() if isinstance(last_act, datetime.datetime) else "Not recorded"
 
         created_val = s.get("createdAt") or s.get("created")
         created_str = created_val.isoformat() if isinstance(created_val, datetime.datetime) else (str(created_val) if created_val else None)
@@ -1079,8 +1078,9 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
 
     # Data Coverage note
     data_coverage = (
-        "This analysis was produced from uploaded export files. Active session records and official Telegram service chat "
-        "alerts were parsed and correlated. Limitations: Snapshot exports cannot verify real-time Two-Step Verification status, "
+        "This analysis is limited to the uploaded export. "
+        f"Session records found: {len(parsed_data.sessions)}. Login alerts found: {len(parsed_data.login_alerts)}. "
+        "Snapshot exports cannot verify real-time Two-Step Verification status, "
         "cannot determine whether an authorized session was physically shared, and cannot reveal sessions opened after the export was generated."
     )
 
@@ -1088,7 +1088,7 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
         data_coverage += " External IP and link lookups were disabled in this deployment."
 
     action_checklist = [
-        "Terminate all unrecognized active sessions immediately in Telegram Desktop (Settings > Devices > Terminate All Other Sessions).",
+        "In Telegram Settings > Devices, select and terminate any session you do not recognize.",
         "Enable Two-Step Verification with a memorable password and recovery email.",
         "Verify your linked phone number and SIM security with your mobile carrier.",
         "Report any suspicious login alerts or phishing URLs received in the service chat."
