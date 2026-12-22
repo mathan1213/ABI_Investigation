@@ -1,24 +1,14 @@
-# Monorepo root ignores
-node_modules/
-dist/
-*.local
+.venv/
+.vercel/
+__pycache__/
+.pytest_cache/
+*.py[cod]
 .env
 .env.*
 !.env.example
-.DS_Store
-*.db
-*.sqlite
-*.sqlite3
-app.db
-backend/uploads/
-uploads/
-
-*.db.bak
-*.sqlite.bak
-
-# Local Python preview state
 .private/
-.venv/
-__pycache__/
-.pytest_cache/
-*.pyc
+uploads/
+*.db
+*.db-*
+*.sqlite*
+.DS_Store

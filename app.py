@@ -1,4 +1,4 @@
-"""Vercel entry point: stateless public ABI with no accounts or persistence."""
+"""Vercel entry point: stateless hosted ABI with verified sign-in and no evidence storage."""
 from datetime import datetime, timezone
 import hmac
 import io
@@ -19,16 +19,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 ROOT = Path(__file__).resolve().parent
-os.environ.update(ENVIRONMENT="demo", ALLOW_LOCAL_ENRICHMENT="false",
-                  ALLOW_REGISTRATION="false", JWT_SECRET=secrets.token_urlsafe(48))
 sys.path.insert(0, str(ROOT / "backend"))
 
-from config import settings
 from modules.telegram_log_parser import parse_and_analyze_telegram_export
 from preview_repo import scan_code
-
-if settings.live_tools_enabled or settings.ALLOW_REGISTRATION:
-    raise RuntimeError("Public ABI can only run with offline analysis and registration disabled.")
 
 app = FastAPI(title="ABI", docs_url=None, redoc_url=None, openapi_url=None)
 OWNER_EMAIL = os.getenv("ABI_ADMIN_EMAIL", "").strip().casefold()

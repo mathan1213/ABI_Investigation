@@ -18,8 +18,6 @@ from models import (
     DetectedFilesInfo,
     RiskLevel
 )
-from config import settings
-from modules.network_module import inspect_ip, inspect_link, is_safe_ip
 
 logger = logging.getLogger("telegram_log_parser")
 
@@ -897,46 +895,6 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
                 )
                 break
 
-    # Rule 4: Tor / VPN / Proxy / High-Abuse IP via inspect_ip
-    unique_ips: list[str] = []
-    for s in parsed_data.sessions:
-        ip = s.get("ip", "").strip()
-        if ip and ip not in unique_ips and len(unique_ips) < 20:
-            unique_ips.append(ip)
-
-    for a in parsed_data.login_alerts:
-        ip = a.get("ip", "").strip()
-        if ip and ip not in unique_ips and len(unique_ips) < 20:
-            unique_ips.append(ip)
-
-    for ip_str in (unique_ips if settings.live_tools_enabled else []):
-        if not is_safe_ip(ip_str):
-            continue
-        try:
-            ip_check = await inspect_ip(ip_str)
-            if ip_check.is_tor:
-                add_finding(
-                    f_type="threat_ip",
-                    title=f"Tor Anonymizer Exit Node Used ({ip_str})",
-                    explanation=(
-                        f"The IP address {ip_str} associated with account activity is a verified Tor exit node in {ip_check.country}. "
-                        "Tor routing is routinely employed by threat actors to conceal unauthorized logins and evasion tactics."
-                    ),
-                    risk="critical"
-                )
-            elif ip_check.is_vpn or ip_check.is_proxy or ip_check.abuse_score >= 20:
-                add_finding(
-                    f_type="threat_ip",
-                    title=f"Commercial VPN, Proxy or Flagged IP ({ip_str})",
-                    explanation=(
-                        f"The IP address {ip_str} ({ip_check.country}, abuse score: {ip_check.abuse_score}%) "
-                        f"is flagged as an anonymizing proxy, VPN, or abusive network. {ip_check.explanation}"
-                    ),
-                    risk="high"
-                )
-        except Exception:
-            pass
-
     # Rule 5: Inactive sessions for 30+ days
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     for s in parsed_data.sessions:
@@ -993,23 +951,6 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
                     date_str=alert.get("date").isoformat() if isinstance(alert.get("date"), datetime.datetime) else None
                 )
                 break
-
-    # Rule 8: URLs in service chat run through inspect_link
-    for url in (parsed_data.service_urls[:5] if settings.live_tools_enabled else []):
-        try:
-            link_check = await inspect_link(url)
-            if link_check.risk_level in ("high", "critical") or link_check.verdict in ("Suspicious", "Dangerous"):
-                add_finding(
-                    f_type="suspicious_link",
-                    title=f"Suspicious Link in Service Chat ({link_check.domain})",
-                    explanation=(
-                        f"The link '{url}' was found in messages and flagged with {link_check.risk_level} risk. "
-                        f"{link_check.explanation}"
-                    ),
-                    risk=link_check.risk_level
-                )
-        except Exception:
-            pass
 
     # -----------------------------------------------------------------------
     # Score and Overall Risk Computation
@@ -1084,8 +1025,7 @@ async def parse_and_analyze_telegram_export(files: list[UploadFile]) -> Telegram
         "cannot determine whether an authorized session was physically shared, and cannot reveal sessions opened after the export was generated."
     )
 
-    if not settings.live_tools_enabled:
-        data_coverage += " External IP and link lookups were disabled in this deployment."
+    data_coverage += " External IP and link lookups are not performed."
 
     action_checklist = [
         "In Telegram Settings > Devices, select and terminate any session you do not recognize.",
