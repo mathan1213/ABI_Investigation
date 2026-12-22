@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ABI | Account Breach Investigation</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c30;--text:#e5edf9;--muted:#aabbd4;--cyan:#67e8f9}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#192c4d,var(--bg) 65%);color:var(--text);font:16px/1.55 system-ui,sans-serif;min-height:100vh}
+a{color:var(--cyan)}a:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #c084fc;outline-offset:3px}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid #2b3e5f}
+nav,main,footer{max-width:66rem;margin:auto;padding:1.2rem}
+nav{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;align-items:center}nav a{text-decoration:none}nav a:first-child{font-weight:800;margin-right:auto}small,.muted,footer{color:var(--muted)}
+h1{font-size:clamp(1.7rem,5vw,2.7rem);line-height:1.15;margin:.5rem 0 1rem}h2{font-size:1.3rem;color:var(--cyan);margin:0 0 .6rem}p{margin:.65rem 0}.kicker{color:var(--cyan);font-size:.82rem;text-transform:uppercase;letter-spacing:.1em;font-weight:750}
+.card{background:var(--panel);border:1px solid #2a3c5f;border-top:3px solid #47a8e9;border-radius:.9rem;padding:1.15rem;margin:1rem 0;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem}
+.action,button{display:inline-block;color:#071220;background:var(--cyan);padding:.6rem .9rem;border-radius:.55rem;border:0;font:inherit;font-weight:750;text-decoration:none;cursor:pointer}
+form{margin-top:1rem}label{display:block;margin:.5rem 0}input[type=file]{max-width:100%}.warning,.error{border:1px solid #ca8a04;border-radius:.55rem;padding:.65rem;color:#fde68a}.error{border-color:#f87171;color:#fecaca}
+@media print{body,header,.card{background:white;color:black}h2{color:black}header,form,.noprint,footer{display:none}}
+</style></head>
+<body><header><nav aria-label="Project"><a href="/">ABI</a><a href="/telegram">Telegram Forensics</a><a href="/repo">Code Review</a></nav></header>
+<main><p class="kicker">Public ABI demo</p>
+{% if not mode %}
+<h1>Account Breach Investigation</h1><p>Check what your evidence shows, what it doesn’t show, and what to do next.</p>
+<div class="grid"><section class="card"><h2>Telegram Forensics</h2><p>Review device sessions and login alerts in Telegram Desktop JSON exports.</p><a class="action" href="/telegram?sample=true">Try the Telegram sample</a></section>
+<section class="card"><h2>Code Review</h2><p>Check a Python file for selected risky patterns. Uploaded code is never run.</p><a class="action" href="/repo?sample=flagged">Try the Python sample</a></section></div>
+{% else %}
+<h1>{{ 'Telegram Forensics' if mode == 'telegram' else 'Python Code Review' }}</h1>
+{% if error is defined %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<section class="card noprint"><h2>Try an example or upload a file</h2>
+{% if mode == 'telegram' %}<p><a href="/telegram?sample=true">Use a synthetic login alert</a></p><p>In Telegram Desktop, open Settings → Advanced → Export Telegram data. Choose only Active sessions and Machine-readable JSON. On your phone you can review sessions under Settings → Devices; use Desktop to export JSON.</p>
+{% else %}<p><a href="/repo?sample=flagged">Use a flagged sample</a> · <a href="/repo?sample=clean">Use a clean sample</a></p>{% endif %}
+<form method="post" action="{{ '/telegram' if mode == 'telegram' else '/repo' }}" enctype="multipart/form-data">
+<label for="file">Choose one {{ '.json' if mode == 'telegram' else '.py' }} file, up to 128 KiB</label><input id="file" name="file" type="file" accept="{{ '.json' if mode == 'telegram' else '.py' }}" required>
+<label><input type="checkbox" name="consent" value="yes" required> I have permission to submit this file to the hosted service. It contains no private chats, passwords, tokens, or confidential source.</label>
+<button type="submit">Analyze file</button></form></section>
+{% if telegram is defined and telegram %}
+<section class="card"><h2>Telegram Analysis</h2>{% if sample %}<p class="muted">Synthetic example</p>{% endif %}
+<p>{{ telegram.summary }}</p>
+<ul><li>Active sessions: {{ 'Detected' if telegram.detectedFiles.sessions else 'Not included' }}</li>
+<li>Login alerts: {{ 'Detected' if telegram.detectedFiles.loginAlerts else 'Not included' }}</li></ul>
+{% if telegram.sessions %}<h3>Device sessions</h3><ul>{% for s in telegram.sessions[:40] %}<li>{{ s.device }} · {{ s.app }} · Last active {{ s.lastActive }}{% if s.flagNote %} · {{ s.flagNote }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if telegram.findings %}<h3>Why this was flagged</h3><ul>{% for f in telegram.findings[:30] %}<li><strong>{{ f.title }}</strong> ({{ f.risk }})<br>{{ f.explanation }}</li>{% endfor %}</ul>{% endif %}
+<h3>Recommended actions</h3><ul>{% for action in telegram.actionChecklist %}<li>{{ action }}</li>{% endfor %}</ul>
+<p class="warning">An export can be incomplete. These are indicators, not proof of account compromise or safety.</p><p>To keep this result, use your browser’s Print → Save as PDF.</p></section>
+{% endif %}
+{% if review is defined and review %}
+<section class="card"><h2>Code Review Report</h2>{% if sample %}<p class="muted">Synthetic example</p>{% endif %}
+{% if review.findings %}<ul>{% for f in review.findings %}<li><strong>{{ f.title }}</strong> · <code>{{ f.file }}:{{ f.line }}</code><p>{{ f.reason }} <strong>Suggested fix:</strong> {{ f.fix }}</p></li>{% endfor %}</ul>{% elif review.scanned %}<p>No supported patterns were flagged. That does not prove the code is safe.</p>{% else %}<p>That file could not be parsed as Python.</p>{% endif %}
+{% if review.capped %}<p>Only the first 100 findings are shown.</p>{% endif %}
+<p class="muted">Static pattern checking only. No dependency audit or malware verdict.</p></section>
+{% endif %}
+{% endif %}
+</main><footer>The public app does not save uploads or reports. Accounts, saved history, and admin tools remain in the separate private demo.</footer></body></html>

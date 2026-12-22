@@ -1,0 +1,15 @@
+.venv
+.venv/**
+.vercel
+.git
+.private
+.private/**
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/__pycache__/**
+**/.pytest_cache/**
+tests/**
+backend/tests/**
