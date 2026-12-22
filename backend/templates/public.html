@@ -12,27 +12,34 @@ h1{font-size:clamp(1.7rem,5vw,2.7rem);line-height:1.15;margin:.5rem 0 1rem}h2{fo
 .card{background:var(--panel);border:1px solid #2a3c5f;border-top:3px solid #47a8e9;border-radius:.9rem;padding:1.15rem;margin:1rem 0;overflow-wrap:anywhere}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem}
 .action,button{display:inline-block;color:#071220;background:var(--cyan);padding:.6rem .9rem;border-radius:.55rem;border:0;font:inherit;font-weight:750;text-decoration:none;cursor:pointer}
-form{margin-top:1rem}label{display:block;margin:.5rem 0}input[type=file]{max-width:100%}.warning,.error{border:1px solid #ca8a04;border-radius:.55rem;padding:.65rem;color:#fde68a}.error{border-color:#f87171;color:#fecaca}
+form{margin-top:1rem}.nav-exit{margin:0}label{display:block;margin:.5rem 0}input[type=file]{max-width:100%}.warning,.error{border:1px solid #ca8a04;border-radius:.55rem;padding:.65rem;color:#fde68a}.error{border-color:#f87171;color:#fecaca}
 @media print{body,header,.card{background:white;color:black}h2{color:black}header,form,.noprint,footer{display:none}}
 </style></head>
-<body><header><nav aria-label="Project"><a href="/">ABI</a><a href="/telegram">Telegram Forensics</a><a href="/repo">Code Review</a></nav></header>
-<main><p class="kicker">Public ABI demo</p>
+<body><header><nav aria-label="Project"><a href="/">ABI</a>{% if account %}<a href="/telegram">Telegram Forensics</a><a href="/repo">Code Review</a>{% if account.role == "admin" %}<a href="/admin">Administration</a>{% endif %}<form class="nav-exit" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Sign out</button></form>{% else %}<a href="/login">Sign in</a>{% endif %}</nav></header>
+<main><p class="kicker">Account security</p>
+{% if error is defined %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if not mode %}
 <h1>Account Breach Investigation</h1><p>Check what your evidence shows, what it doesn’t show, and what to do next.</p>
-<div class="grid"><section class="card"><h2>Telegram Forensics</h2><p>Review device sessions and login alerts in Telegram Desktop JSON exports.</p><a class="action" href="/telegram?sample=true">Try the Telegram sample</a></section>
-<section class="card"><h2>Code Review</h2><p>Check a Python file for selected risky patterns. Uploaded code is never run.</p><a class="action" href="/repo?sample=flagged">Try the Python sample</a></section></div>
+{% if account %}
+<p class="muted">Signed in · {{ 'Admin' if account.role == 'admin' else 'User' }}</p>
+<div class="grid"><section class="card"><h2>Telegram Forensics</h2><p>Review device sessions and login alerts in Telegram Desktop JSON exports.</p><a class="action" href="/telegram">Open Telegram Forensics</a></section>
+<section class="card"><h2>Code Review</h2><p>Check a Python file for selected risky patterns. Uploaded code is never run.</p><a class="action" href="/repo">Open Code Review</a></section></div>
+{% else %}<p><a class="action" href="/login">Sign in to use ABI</a></p>{% endif %}
+{% elif mode == 'login' %}
+<h1>Sign in to ABI</h1>
+{% if auth_ready %}<p><a class="action" href="/login/google">Continue with Google</a></p>{% else %}<p>Sign-in is not configured yet.</p>{% endif %}
+{% elif mode == 'admin' %}
+<h1>Administration</h1><section class="card"><h2>Access</h2><p>Signed in as <strong>Admin</strong>.</p><p>Your account can use all analysis pages and Administration. Other verified accounts are Users and cannot open this page.</p><p class="muted">Uploaded files and results are not stored for other accounts to view.</p></section>
 {% else %}
 <h1>{{ 'Telegram Forensics' if mode == 'telegram' else 'Python Code Review' }}</h1>
-{% if error is defined %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<section class="card noprint"><h2>Try an example or upload a file</h2>
-{% if mode == 'telegram' %}<p><a href="/telegram?sample=true">Use a synthetic login alert</a></p><p>In Telegram Desktop, open Settings → Advanced → Export Telegram data. Choose only Active sessions and Machine-readable JSON. On your phone you can review sessions under Settings → Devices; use Desktop to export JSON.</p>
-{% else %}<p><a href="/repo?sample=flagged">Use a flagged sample</a> · <a href="/repo?sample=clean">Use a clean sample</a></p>{% endif %}
-<form method="post" action="{{ '/telegram' if mode == 'telegram' else '/repo' }}" enctype="multipart/form-data">
+<section class="card noprint"><h2>Upload a file</h2>
+{% if mode == 'telegram' %}<p>In Telegram Desktop, open Settings → Advanced → Export Telegram data. Choose only Active sessions and Machine-readable JSON. On your phone you can review sessions under Settings → Devices; use Desktop to export JSON.</p>{% endif %}
+<form method="post" action="{{ '/telegram' if mode == 'telegram' else '/repo' }}" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label for="file">Choose one {{ '.json' if mode == 'telegram' else '.py' }} file, up to 128 KiB</label><input id="file" name="file" type="file" accept="{{ '.json' if mode == 'telegram' else '.py' }}" required>
 <label><input type="checkbox" name="consent" value="yes" required> I have permission to submit this file to the hosted service. It contains no private chats, passwords, tokens, or confidential source.</label>
 <button type="submit">Analyze file</button></form></section>
 {% if telegram is defined and telegram %}
-<section class="card"><h2>Telegram Analysis</h2>{% if sample %}<p class="muted">Synthetic example</p>{% endif %}
+<section class="card"><h2>Telegram Analysis</h2>
 <p>{{ telegram.summary }}</p>
 <ul><li>Active sessions: {{ 'Detected' if telegram.detectedFiles.sessions else 'Not included' }}</li>
 <li>Login alerts: {{ 'Detected' if telegram.detectedFiles.loginAlerts else 'Not included' }}</li></ul>
@@ -42,10 +49,10 @@ form{margin-top:1rem}label{display:block;margin:.5rem 0}input[type=file]{max-wid
 <p class="warning">An export can be incomplete. These are indicators, not proof of account compromise or safety.</p><p>To keep this result, use your browser’s Print → Save as PDF.</p></section>
 {% endif %}
 {% if review is defined and review %}
-<section class="card"><h2>Code Review Report</h2>{% if sample %}<p class="muted">Synthetic example</p>{% endif %}
+<section class="card"><h2>Code Review Report</h2>
 {% if review.findings %}<ul>{% for f in review.findings %}<li><strong>{{ f.title }}</strong> · <code>{{ f.file }}:{{ f.line }}</code><p>{{ f.reason }} <strong>Suggested fix:</strong> {{ f.fix }}</p></li>{% endfor %}</ul>{% elif review.scanned %}<p>No supported patterns were flagged. That does not prove the code is safe.</p>{% else %}<p>That file could not be parsed as Python.</p>{% endif %}
 {% if review.capped %}<p>Only the first 100 findings are shown.</p>{% endif %}
 <p class="muted">Static pattern checking only. No dependency audit or malware verdict.</p></section>
 {% endif %}
 {% endif %}
-</main><footer>The public app does not save uploads or reports. Accounts, saved history, and admin tools remain in the separate private demo.</footer></body></html>
+</main><footer>ABI processes uploads for the current request and does not save files or reports.</footer></body></html>
