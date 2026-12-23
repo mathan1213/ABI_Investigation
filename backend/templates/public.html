@@ -27,7 +27,25 @@ form{margin-top:1rem}.nav-exit{margin:0}label{display:block;margin:.5rem 0}input
 {% else %}<p><a class="action" href="/login">Sign in to use ABI</a></p>{% endif %}
 {% elif mode == 'login' %}
 <h1>Sign in to ABI</h1>
-{% if auth_ready %}<p><a class="action" href="/login/google">Continue with Google</a></p>{% else %}<p>Sign-in is not configured yet.</p>{% endif %}
+{% if auth_ready %}<p>Continue with Google, then verify the one-time code sent to your Google email.</p><p><a class="action" href="/login/google">Continue with Google</a></p>{% else %}<p>Sign-in is not configured yet.</p>{% endif %}
+{% elif mode == 'otp' %}
+<h1>Verify your email</h1>
+<section class="card">
+{% if sent %}<p>Check <strong>{{ verification_email }}</strong> for your ABI sign-in code. It expires after 10 minutes.</p>
+{% else %}<p>Your code will be sent to <strong>{{ verification_email }}</strong>.</p>{% endif %}
+<form method="post" action="/verify-email">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="email-code">Six-digit code</label>
+<input id="email-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+<button type="submit">Verify and sign in</button>
+</form>
+<form method="post" action="/verify-email/resend">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit">Send a new code</button>
+</form>
+<p><a href="/login/google">Start again with Google</a></p>
+<p class="muted">If you don't see the email, check your spam folder. Never share your code.</p>
+</section>
 {% elif mode == 'admin' %}
 <h1>Administration</h1><section class="card"><h2>Access</h2><p>Signed in as <strong>Admin</strong>.</p><p>Your account can use all analysis pages and Administration. Other verified accounts are Users and cannot open this page.</p><p class="muted">Uploaded files and results are not stored for other accounts to view.</p></section>
 {% else %}
