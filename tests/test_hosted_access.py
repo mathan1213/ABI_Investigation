@@ -97,6 +97,26 @@ def auth(monkeypatch):
     mock = SimpleNamespace(store=store, profile={}, deliveries=[], fail_mail=False, next_code=0)
     assert mod.AUTH_READY
 
+    profiles = {}
+    mock.profiles = profiles
+    mock.block_profile_reads = False
+    mock.block_profile_writes = False
+
+    async def profile_store(command):
+        operation, key, *args = command
+        assert key.startswith("abi:profile:v1:google:")
+        if operation == "GET":
+            if mock.block_profile_reads:
+                raise otpmod.Unavailable()
+            return profiles.get(key)
+        assert operation == "SET" and len(args) == 1
+        if mock.block_profile_writes:
+            raise otpmod.Unavailable()
+        profiles[key] = args[0]
+        return "OK"
+
+    monkeypatch.setattr(mod.email_otp, "_command", profile_store)
+
     async def verified_callback(request):
         return {"id_token": "dummy-library-test", "userinfo": mock.profile.copy()}
 
@@ -120,8 +140,10 @@ def csrf(page):
     return re.search('name="csrf" value="([^"]+)"', page.text).group(1)
 
 
-def begin(client, mock, email, verified=True):
-    mock.profile.update(email=email, email_verified=verified)
+def begin(client, mock, email, verified=True, subject="default"):
+    if subject == "default":
+        subject = "mock-" + email.casefold()
+    mock.profile.update(email=email, email_verified=verified, sub=subject)
     return client.get("/auth/google/callback", follow_redirects=False)
 
 
@@ -312,3 +334,68 @@ def test_upstash_request_does_not_transmit_raw_address_or_code(monkeypatch):
     import asyncio
     asyncio.run(exercise())
     assert seen
+
+
+def test_remembered_account_across_browser_sessions(auth, monkeypatch):
+    mod, mock = auth
+
+    async def unexpected_prompt(*args):
+        pytest.fail("An active session must not be sent to Google again")
+
+    monkeypatch.setattr(mod.oauth.google, "authorize_redirect", unexpected_prompt)
+    with TestClient(mod.app, base_url=ORIGIN) as first, TestClient(mod.app, base_url=ORIGIN) as returning:
+        email = "owner@example.test"
+        subject = "google-owner-001"
+        assert begin(first, mock, email, subject=subject).headers["location"] == "/verify-email"
+        assert mock.profiles == {}
+        page = first.get("/verify-email")
+        assert submit(first, csrf(page), mock.deliveries[-1][1]).headers["location"] == "/"
+        assert len(mock.profiles) == 1
+        record = json.loads(next(iter(mock.profiles.values())))
+        assert set(record) == {"email", "verified_at"}
+        assert record["email"] == email and record["verified_at"] > 0
+        assert first.get("/admin").status_code == 200
+        for path in ("/login", "/login/google"):
+            assert first.get(path, follow_redirects=False).headers["location"] == "/"
+        assert first.post("/logout", data={"csrf": csrf(first.get("/"))}).status_code == 200
+        assert first.get("/admin", follow_redirects=False).headers["location"] == "/login"
+        assert begin(returning, mock, email, verified=False, subject=subject).status_code == 403
+        assert begin(returning, mock, email, subject=None).status_code == 403
+        assert begin(returning, mock, email, subject=subject).headers["location"] == "/"
+        assert len(mock.deliveries) == 1
+        assert returning.get("/admin").status_code == 200
+
+
+def test_no_email_linking_and_email_change_rechecks_role(auth):
+    mod, mock = auth
+    with TestClient(mod.app, base_url=ORIGIN) as first, TestClient(mod.app, base_url=ORIGIN) as changed:
+        email = "owner@example.test"
+        subject = "google-owner-001"
+        begin(first, mock, email, subject=subject)
+        assert submit(first, csrf(first.get("/verify-email")), mock.deliveries[-1][1]).headers["location"] == "/"
+        mock.store.now += 60
+        # A second verified Google identity using the same email does not inherit a saved OTP.
+        assert begin(changed, mock, email, subject="google-other-002").headers["location"] == "/verify-email"
+        assert changed.get("/admin", follow_redirects=False).headers["location"] == "/verify-email"
+        assert len(mock.profiles) == 1
+        # A new email on the original Google identity needs OTP and loses admin privileges.
+        assert begin(changed, mock, "member@example.test", subject=subject).headers["location"] == "/verify-email"
+        assert mock.deliveries[-1][0] == "member@example.test"
+        assert submit(changed, csrf(changed.get("/verify-email")), mock.deliveries[-1][1]).headers["location"] == "/"
+        assert changed.get("/admin").status_code == 403
+        assert len(mock.profiles) == 1
+        assert json.loads(next(iter(mock.profiles.values())))["email"] == "member@example.test"
+
+
+def test_profile_store_failure_never_grants_access(auth):
+    mod, mock = auth
+    with TestClient(mod.app, base_url=ORIGIN) as first:
+        mock.block_profile_reads = True
+        assert begin(first, mock, "owner@example.test", subject="google-owner-001").status_code == 503
+        assert mock.deliveries == [] and mock.profiles == {}
+        mock.block_profile_reads = False
+        assert begin(first, mock, "owner@example.test", subject="google-owner-001").headers["location"] == "/verify-email"
+        mock.block_profile_writes = True
+        response = submit(first, csrf(first.get("/verify-email")), mock.deliveries[-1][1])
+        assert response.status_code == 503 and mock.profiles == {}
+        assert first.get("/admin", follow_redirects=False).headers["location"] == "/verify-email"

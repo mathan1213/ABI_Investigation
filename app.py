@@ -76,6 +76,18 @@ def account(request):
     return {"email": email, "role": "admin" if email == OWNER_EMAIL else "user"}
 
 
+def valid_google_subject(subject):
+    return isinstance(subject, str) and re.fullmatch(r"[!-~]{1,255}", subject) is not None
+
+
+def start_session(request, email):
+    request.session.clear()
+    request.session["identity"] = {
+        "email": email, "issued": int(datetime.now(timezone.utc).timestamp()), "otp_verified": True,
+    }
+    return RedirectResponse("/", status_code=303)
+
+
 def pending_email(request):
     if not AUTH_READY:
         return None
@@ -84,7 +96,7 @@ def pending_email(request):
         return None
     email, flow, issued = pending.get("email"), pending.get("flow"), pending.get("issued")
     now = datetime.now(timezone.utc).timestamp()
-    if (not mailbox(email) or not isinstance(flow, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", flow)
+    if (not mailbox(email) or not valid_google_subject(pending.get("google_sub")) or not isinstance(flow, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", flow)
             or type(issued) is not int or not 0 <= now - issued < PENDING_SECONDS):
         return None
     return pending
@@ -125,6 +137,8 @@ def health():
 
 @app.get("/login", response_class=HTMLResponse)
 def login(request: Request):
+    if account(request):
+        return RedirectResponse("/", status_code=303)
     if pending_email(request):
         return sign_in_redirect(request)
     return render(request, "login", 200 if AUTH_READY else 503)
@@ -132,6 +146,8 @@ def login(request: Request):
 
 @app.get("/login/google")
 async def google_start(request: Request):
+    if account(request):
+        return RedirectResponse("/", status_code=303)
     if not AUTH_READY:
         return render(request, "login", 503)
     return await oauth.google.authorize_redirect(request, ORIGIN + "/auth/google/callback")
@@ -146,14 +162,20 @@ async def google_callback(request: Request):
     except (OAuthError, ValueError):
         return render(request, "login", 400, error="Google sign-in could not be verified. Please start again.")
     profile = token.get("userinfo") or {}
-    email = profile.get("email")
-    if not token.get("id_token") or profile.get("email_verified") is not True or not isinstance(email, str):
+    email, subject = profile.get("email"), profile.get("sub")
+    if (not token.get("id_token") or profile.get("email_verified") is not True or
+            not isinstance(email, str) or not valid_google_subject(subject)):
         return render(request, "login", 403, error="Sign in using a verified Google email.")
     email = email.strip().casefold()
     if not mailbox(email):
         return render(request, "login", 403, error="The account has no valid email.")
     request.session.clear()
-    pending = {"email": email, "flow": secrets.token_urlsafe(32),
+    try:
+        if await email_otp.profile_matches(subject, email):
+            return start_session(request, email)
+    except Unavailable:
+        return render(request, "login", 503, error="Could not check your verified account. Try again shortly.")
+    pending = {"email": email, "google_sub": subject, "flow": secrets.token_urlsafe(32),
                "issued": int(datetime.now(timezone.utc).timestamp())}
     request.session["pending_email"] = pending
     return await send_verification(request, pending)
@@ -231,11 +253,13 @@ async def verify_email(request: Request):
         return otp_page(request, pending, 503, error="Could not verify this code right now. Try again shortly.")
     if result != 1:
         return otp_page(request, pending, 400, error="That code is invalid or expired. Try again or request a new code.")
-    request.session.clear()
-    request.session["identity"] = {
-        "email": pending["email"], "issued": int(datetime.now(timezone.utc).timestamp()), "otp_verified": True,
-    }
-    return RedirectResponse("/", status_code=303)
+    try:
+        await email_otp.persist_profile(pending["google_sub"], pending["email"],
+                                        int(datetime.now(timezone.utc).timestamp()))
+    except Unavailable:
+        return otp_page(request, pending, 503,
+                        error="Could not save account verification. Start again with Google to retry.")
+    return start_session(request, pending["email"])
 
 
 @app.post("/logout")

@@ -27,7 +27,7 @@ form{margin-top:1rem}.nav-exit{margin:0}label{display:block;margin:.5rem 0}input
 {% else %}<p><a class="action" href="/login">Sign in to use ABI</a></p>{% endif %}
 {% elif mode == 'login' %}
 <h1>Sign in to ABI</h1>
-{% if auth_ready %}<p>Continue with Google, then verify the one-time code sent to your Google email.</p><p><a class="action" href="/login/google">Continue with Google</a></p>{% else %}<p>Sign-in is not configured yet.</p>{% endif %}
+{% if auth_ready %}<p>Continue with Google. You’ll receive an email code the first time you sign in, or if your Google email changes.</p><p><a class="action" href="/login/google">Continue with Google</a></p>{% else %}<p>Sign-in is not configured yet.</p>{% endif %}
 {% elif mode == 'otp' %}
 <h1>Verify your email</h1>
 <section class="card">
