@@ -28,6 +28,7 @@ Create a Google OAuth web application in a Google Cloud project you control. Set
 | `ABI_SESSION_SECRET` | Long random cookie signing secret; generate with `python -c 'import secrets; print(secrets.token_urlsafe(64))'` and store securely |
 | `UPSTASH_REDIS_REST_URL` | HTTPS REST endpoint for a dedicated Redis database |
 | `UPSTASH_REDIS_REST_TOKEN` | Write-capable REST token, not the read-only token |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Alternative writable pair injected by the Vercel Upstash integration |
 | `ABI_SMTP_HOST` | SMTP submission hostname from the mail provider |
 | `ABI_SMTP_PORT` | `465` for implicit TLS (default), or `587` for mandatory STARTTLS |
 | `ABI_SMTP_USERNAME` | SMTP login |
@@ -37,6 +38,8 @@ Create a Google OAuth web application in a Google Cloud project you control. Set
 The landing page is reachable without an account. Google first identifies a verified email address; ABI sends a six-digit code to that address. A correct code is required before any analysis, User, or Admin access. ABI never accepts an email typed into the verification form. After verification the exact configured owner can open `/admin`; other verified accounts are Users. Uploads and results are processed per request, not saved. There are no built-in demo samples, demo accounts, or public report archives.
 
 The code expires after 10 minutes. Redis stores only keyed digests and expiring counters, with an atomic five-guess limit per code, one send per minute and five sends per hour per verified address. A resend replaces the prior code for that browser flow. A code can be used only once from the browser that initiated sign-in. A missing configuration, unavailable store or failed mail delivery does not grant access. Provider outages or rate limits may delay sign-in.
+
+Use one complete Redis pair. The app prefers `UPSTASH_REDIS_REST_URL` plus `UPSTASH_REDIS_REST_TOKEN` when both are set; otherwise it accepts `KV_REST_API_URL` plus the writable `KV_REST_API_TOKEN` from the Vercel integration. It does not mix pairs or accept the read-only integration token.
 
 Use the mail provider's documented sender setup. A Gmail sender on `smtp.gmail.com:465` can use an app password if eligible and enabled; a custom sender with a transactional email provider may need control of its domain. Only enter credentials directly in Vercel’s protected Production settings. Do not send a test code to anyone who has not requested it. Set up a dedicated store and sender within approved cost limits; do not connect a paid plan solely to enable this branch.
 

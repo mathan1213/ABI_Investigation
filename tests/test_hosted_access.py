@@ -17,13 +17,11 @@ import pytest
 
 ORIGIN = "https://abi.example.test"
 COOKIE = "__Host-abi-session"
-OTP_KEYS = (
-    "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN",
-    "ABI_SMTP_HOST", "ABI_SMTP_PORT", "ABI_SMTP_USERNAME", "ABI_SMTP_PASSWORD", "ABI_SMTP_FROM",
-)
+UPSTASH_KEYS = ("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN")
+KV_KEYS = ("KV_REST_API_URL", "KV_REST_API_TOKEN")
 
 
-def load_app(monkeypatch, configured=True, *, omit=()):
+def load_app(monkeypatch, configured=True, *, omit=(), kv_values=(None, None)):
     config = {
         "ABI_ADMIN_EMAIL": "owner@example.test", "ABI_PUBLIC_ORIGIN": ORIGIN,
         "GOOGLE_CLIENT_ID": "fake-test-client", "GOOGLE_CLIENT_SECRET": secrets.token_urlsafe(42),
@@ -34,9 +32,14 @@ def load_app(monkeypatch, configured=True, *, omit=()):
         "ABI_SMTP_USERNAME": "from@example.test", "ABI_SMTP_PASSWORD": "test-mail-password",
         "ABI_SMTP_FROM": "from@example.test",
     }
+    for key in (*KV_KEYS, "KV_REST_API_READ_ONLY_TOKEN"):
+        monkeypatch.delenv(key, raising=False)
     for key, value in config.items():
         monkeypatch.delenv(key, raising=False)
         if configured and key not in omit:
+            monkeypatch.setenv(key, value)
+    for key, value in zip(KV_KEYS, kv_values):
+        if value is not None:
             monkeypatch.setenv(key, value)
     monkeypatch.delitem(sys.modules, "app", raising=False)
     return importlib.import_module("app")
@@ -138,6 +141,32 @@ def test_missing_configuration_fails_closed(monkeypatch, configured, omit):
         assert client.get("/admin", follow_redirects=False).headers["location"] == "/login"
         assert client.get("/auth/google/callback").status_code == 503
         assert client.post("/verify-email", follow_redirects=False).headers["location"] == "/login"
+
+
+@pytest.mark.parametrize("omit,kv_values,selected", [
+    (UPSTASH_KEYS, ("https://kv.example.test/", " writable-kv "), ("https://kv.example.test", "writable-kv")),
+    ((), ("https://kv.example.test", "writable-kv"), ("https://store.example.test", "test-token")),
+    (UPSTASH_KEYS[:1], ("https://kv.example.test", "writable-kv"), ("https://kv.example.test", "writable-kv")),
+    (UPSTASH_KEYS[1:], ("https://kv.example.test", "writable-kv"), ("https://kv.example.test", "writable-kv")),
+    (UPSTASH_KEYS[:1], ("https://kv.example.test", None), None),
+    (UPSTASH_KEYS[1:], (None, "writable-kv"), None),
+    (UPSTASH_KEYS, ("https://kv.example.test", None), None),
+    (UPSTASH_KEYS, (None, "writable-kv"), None),
+])
+def test_accepts_only_complete_store_pairs(monkeypatch, omit, kv_values, selected):
+    mod = load_app(monkeypatch, omit=omit, kv_values=kv_values)
+    # Presence of a read-only token cannot make a partial pair valid.
+    monkeypatch.setenv("KV_REST_API_READ_ONLY_TOKEN", "never-use-this")
+    independently_loaded = sys.modules["email_otp"].Settings.from_environment()
+    with TestClient(mod.app, base_url=ORIGIN) as client:
+        assert client.get("/health").json()["sign_in_configured"] is (selected is not None)
+    if selected is None:
+        assert independently_loaded is None
+        assert mod.email_otp is None
+    else:
+        settings = mod.email_otp.settings
+        assert (settings.store_url, settings.store_token) == selected
+        assert independently_loaded == settings
 
 
 def test_old_pre_otp_signed_session_does_not_bypass_auth(auth):

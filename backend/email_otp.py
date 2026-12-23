@@ -88,8 +88,17 @@ class Settings:
 
     @classmethod
     def from_environment(cls):
-        url = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
-        token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+        # Direct Upstash and Vercel's marketplace integration use different names.
+        # Never borrow a token from a different pair, and prefer explicit credentials.
+        url, token = next(
+            (pair for pair in (
+                (os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/"),
+                 os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()),
+                (os.getenv("KV_REST_API_URL", "").strip().rstrip("/"),
+                 os.getenv("KV_REST_API_TOKEN", "").strip()),
+            ) if all(pair)),
+            ("", ""),
+        )
         host = os.getenv("ABI_SMTP_HOST", "").strip()
         port = os.getenv("ABI_SMTP_PORT", "465").strip()
         user = os.getenv("ABI_SMTP_USERNAME", "").strip()
