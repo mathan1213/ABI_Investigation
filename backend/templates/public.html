@@ -13,10 +13,16 @@ h1{font-size:clamp(1.7rem,5vw,2.7rem);line-height:1.15;margin:.5rem 0 1rem}h2{fo
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem}
 .action,button{display:inline-block;color:#071220;background:var(--cyan);padding:.6rem .9rem;border-radius:.55rem;border:0;font:inherit;font-weight:750;text-decoration:none;cursor:pointer}
 form{margin-top:1rem}.nav-exit{margin:0}label{display:block;margin:.5rem 0}input[type=file]{max-width:100%}.warning,.error{border:1px solid #ca8a04;border-radius:.55rem;padding:.65rem;color:#fde68a}.error{border-color:#f87171;color:#fecaca}
+
+/* Login only: center the panel in the available viewport without clipping small screens. */
+.login-page{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+.login-main{flex:1;display:grid;place-items:center;width:100%}
+.login-panel{width:min(100%,30rem);text-align:center;margin:0;padding:clamp(1.15rem,4vw,2rem)}
+.login-panel .action{max-width:100%}
 @media print{body,header,.card{background:white;color:black}h2{color:black}header,form,.noprint,footer{display:none}}
 </style></head>
-<body><header><nav aria-label="Project"><a href="/">ABI</a>{% if account %}<a href="/telegram">Telegram Forensics</a><a href="/repo">Code Review</a>{% if account.role == "admin" %}<a href="/admin">Administration</a>{% endif %}<form class="nav-exit" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Sign out</button></form>{% else %}<a href="/login">Sign in</a>{% endif %}</nav></header>
-<main><p class="kicker">Account security</p>
+<body{% if mode == 'login' %} class="login-page"{% endif %}><header><nav aria-label="Project"><a href="/">ABI</a>{% if account %}<a href="/telegram">Telegram Forensics</a><a href="/repo">Code Review</a>{% if account.role == "admin" %}<a href="/admin">Administration</a>{% endif %}<form class="nav-exit" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Sign out</button></form>{% else %}<a href="/login">Sign in</a>{% endif %}</nav></header>
+<main{% if mode == 'login' %} class="login-main"{% endif %}>{% if mode == 'login' %}<section class="card login-panel" aria-labelledby="login-title">{% endif %}<p class="kicker">Account security</p>
 {% if error is defined %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if not mode %}
 <h1>Account Breach Investigation</h1><p>Check what your evidence shows, what it doesn’t show, and what to do next.</p>
@@ -26,8 +32,9 @@ form{margin-top:1rem}.nav-exit{margin:0}label{display:block;margin:.5rem 0}input
 <section class="card"><h2>Code Review</h2><p>Check a Python file for selected risky patterns. Uploaded code is never run.</p><a class="action" href="/repo">Open Code Review</a></section></div>
 {% else %}<p><a class="action" href="/login">Sign in to use ABI</a></p>{% endif %}
 {% elif mode == 'login' %}
-<h1>Sign in to ABI</h1>
+<h1 id="login-title">Sign in to ABI</h1>
 {% if auth_ready %}<p>Continue with Google. You’ll receive an email code the first time you sign in, or if your Google email changes.</p><p><a class="action" href="/login/google">Continue with Google</a></p>{% else %}<p>Sign-in is not configured yet.</p>{% endif %}
+</section>
 {% elif mode == 'otp' %}
 <h1>Verify your email</h1>
 <section class="card">
